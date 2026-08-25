@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1200" role="img" aria-label="Abstract sample movie poster">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d3d68"/>
+      <stop offset=".58" stop-color="#c84b38"/>
+      <stop offset="1" stop-color="#e8b543"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="1200" fill="url(#sky)"/>
+  <circle cx="560" cy="330" r="150" fill="#f4df8a" opacity=".92"/>
+  <path d="M0 840 190 620 360 790 520 560 800 860V1200H0Z" fill="#172821"/>
+  <path d="M0 940 250 760 410 880 620 700 800 860V1200H0Z" fill="#27574f"/>
+  <text x="58" y="1040" font-family="system-ui,sans-serif" font-size="84" font-weight="900" fill="#f9f3df">THE LAST</text>
+  <text x="58" y="1130" font-family="system-ui,sans-serif" font-size="84" font-weight="900" fill="#f9f3df">LIGHT</text>
+</svg>

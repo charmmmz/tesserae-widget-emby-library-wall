@@ -1,0 +1,225 @@
+{
+  "tesserae_compat": "1.x",
+  "name": "Emby, Library Wall",
+  "version": "0.3.13",
+  "kind": "widget",
+  "description": "Compact 3 × 2 colour poster wall that separates watched or replaying media from first-time continue watching and recently added titles.",
+  "icon": "ph-film-strip",
+  "supports": {
+    "sizes": [
+      "md",
+      "lg"
+    ]
+  },
+  "settings": [
+    {
+      "name": "emby_base_url",
+      "type": "string",
+      "label": "Emby base URL (optional override)",
+      "default": ""
+    },
+    {
+      "name": "emby_api_key",
+      "type": "string",
+      "label": "Emby API key (optional override)",
+      "secret": true,
+      "default": ""
+    }
+  ],
+  "cell_options": [
+    {
+      "name": "user_id",
+      "type": "select",
+      "label": "Emby user",
+      "default": "",
+      "choices_from": "users"
+    },
+    {
+      "name": "recent_limit",
+      "type": "number",
+      "label": "Watched / replaying posters",
+      "default": 6
+    },
+    {
+      "name": "queue_limit",
+      "type": "number",
+      "label": "Continue / recently added posters",
+      "default": 6
+    },
+    {
+      "name": "show_titles",
+      "type": "boolean",
+      "label": "Show titles below posters",
+      "default": true
+    },
+    {
+      "name": "layout",
+      "type": "select",
+      "label": "Wall layout",
+      "default": "standard",
+      "choices": [
+        {
+          "value": "standard",
+          "label": "Standard 3 × 2 grid"
+        },
+        {
+          "value": "focus",
+          "label": "TV focus 3 + 3"
+        }
+      ]
+    }
+  ],
+  "render": {
+    "dither": "floyd-steinberg",
+    "full_bleed": true,
+    "needs_network": true
+  },
+  "design": {
+    "palette": "extended"
+  },
+  "fragments": [
+    {
+      "id": "full",
+      "label": "Full library wall",
+      "w": 1200,
+      "h": 650,
+      "icon": "ph-film-strip"
+    },
+    {
+      "id": "compact",
+      "label": "Compact 3 × 2 wall",
+      "w": 1120,
+      "h": 650,
+      "icon": "ph-grid-four"
+    },
+    {
+      "id": "recent",
+      "label": "Watched / replaying",
+      "w": 540,
+      "h": 320,
+      "icon": "ph-check-circle"
+    },
+    {
+      "id": "queue",
+      "label": "Continue watching",
+      "w": 540,
+      "h": 320,
+      "icon": "ph-queue"
+    }
+  ],
+  "data_schema": {
+    "color": "#E7B72D",
+    "fields": [
+      { "name": "user_name", "type": "str", "label": "Emby user" },
+      { "name": "recently_completed", "type": "arr", "label": "Recently completed media" },
+      { "name": "automatic_queue", "type": "arr", "label": "Automatic watch queue" },
+      { "name": "recent_count", "type": "num", "label": "Recently completed count" },
+      { "name": "queue_count", "type": "num", "label": "Queue count" }
+      ,{ "name": "month_label", "type": "str", "label": "Current month" }
+      ,{ "name": "monthly_watched_count", "type": "num", "label": "Watched this month" }
+      ,{ "name": "monthly_added_count", "type": "num", "label": "Added this month" }
+    ],
+    "sample": {
+      "user_name": "DEMO USER",
+      "month_label": "JUL",
+      "monthly_watched_count": 12,
+      "monthly_added_count": 8,
+      "recent_count": 3,
+      "queue_count": 3,
+      "recently_completed": [
+        {
+          "id": "sample-recent-1",
+          "title": "The Drama",
+          "subtitle": "Drama · 2026 · PG-13 · 2h 8m",
+          "studio": "North Star Pictures",
+          "ratings": [
+            { "source": "imdb", "label": "IMDb", "value": "8.4" },
+            { "source": "tomato", "label": "Tomato", "value": "94%" }
+          ],
+          "poster_url": "/plugins/emby_library_wall/static/sample-poster.svg",
+          "completed_label": "JUL 18",
+          "item_type": "Movie",
+          "episode_label": "",
+          "progress": 0,
+          "was_watched": true
+        },
+        {
+          "id": "sample-recent-2",
+          "title": "Severance",
+          "subtitle": "Drama · 2025 · TV-MA · 52m",
+          "studio": "Lumon Television",
+          "ratings": [
+            { "source": "imdb", "label": "IMDb", "value": "8.7" },
+            { "source": "tomato", "label": "Tomato", "value": "96%" }
+          ],
+          "poster_url": "",
+          "completed_label": "JUL 17",
+          "item_type": "Episode",
+          "episode_label": "S02 E04"
+        },
+        {
+          "id": "sample-recent-3",
+          "title": "Sinners",
+          "subtitle": "Horror · 2025 · R · 2h 17m",
+          "studio": "Smokehouse Pictures",
+          "ratings": [
+            { "source": "imdb", "label": "IMDb", "value": "7.6" },
+            { "source": "tomato", "label": "Tomato", "value": "97%" }
+          ],
+          "poster_url": "",
+          "completed_label": "JUL 15",
+          "item_type": "Movie",
+          "episode_label": ""
+        }
+      ],
+      "automatic_queue": [
+        {
+          "id": "sample-queue-1",
+          "title": "Andor",
+          "subtitle": "Sci-Fi · 2025 · TV-14 · 48m",
+          "studio": "Lucasfilm",
+          "ratings": [
+            { "source": "imdb", "label": "IMDb", "value": "8.5" },
+            { "source": "tomato", "label": "Tomato", "value": "96%" }
+          ],
+          "poster_url": "",
+          "queue_source": "continue",
+          "queue_label": "CONTINUE · 42%",
+          "progress": 42
+        },
+        {
+          "id": "sample-queue-2",
+          "title": "The Last of Us",
+          "subtitle": "Drama · 2025 · TV-MA · 58m",
+          "studio": "HBO",
+          "ratings": [
+            { "source": "imdb", "label": "IMDb", "value": "8.6" },
+            { "source": "tomato", "label": "Tomato", "value": "95%" }
+          ],
+          "poster_url": "",
+          "queue_source": "recently_added",
+          "queue_label": "RECENTLY ADDED",
+          "progress": 0
+        },
+        {
+          "id": "sample-queue-3",
+          "title": "Mickey 17",
+          "subtitle": "Sci-Fi · 2025 · R · 2h 17m",
+          "studio": "Warner Bros.",
+          "ratings": [
+            { "source": "imdb", "label": "IMDb", "value": "7.1" },
+            { "source": "tomato", "label": "Tomato", "value": "78%" }
+          ],
+          "poster_url": "",
+          "queue_source": "recently_added",
+          "queue_label": "RECENTLY ADDED",
+          "progress": 0
+        }
+      ]
+    }
+  },
+  "requires": [
+    "settings:plugin",
+    "network:*"
+  ]
+}

@@ -1,0 +1,4 @@
+flask
+jsonschema
+pytest
+ruff>=0.15,<0.16

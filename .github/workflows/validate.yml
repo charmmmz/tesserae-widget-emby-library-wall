@@ -1,0 +1,46 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - run: python -m pip install -r requirements-dev.txt
+
+      - name: Validate plugin manifest
+        run: |
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/dmellok/tesserae/main/schema/plugin.schema.json \
+            --output /tmp/plugin.schema.json
+          python - <<'PY'
+          import json
+          import jsonschema
+
+          with open("plugin.json", encoding="utf-8") as manifest_file:
+              manifest = json.load(manifest_file)
+          with open("/tmp/plugin.schema.json", encoding="utf-8") as schema_file:
+              schema = json.load(schema_file)
+          jsonschema.validate(manifest, schema)
+          PY
+
+      - run: ruff check server.py tests
+      - run: pytest -q
+      - run: node --check client.js
