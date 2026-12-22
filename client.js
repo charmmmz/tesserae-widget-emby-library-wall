@@ -140,7 +140,7 @@ export default function render(shadow, ctx) {
   var queue = items(data.automatic_queue);
   var css = '<link rel="stylesheet" href="/static/style/spectra-widgets.css">';
   if (data.error) {
-    shadow.innerHTML = css + '<div class="library-error"><i class="ph-bold ph-warning-circle"></i><strong>EMBY//LIBRARY</strong><span>' + esc(data.error) + "</span></div>";
+    shadow.innerHTML = css + "<style>" + CSS + '</style><div class="library-error"><i class="ph-bold ph-warning-circle"></i><strong>Jellyfin / Emby, Library Wall</strong><span>' + esc(data.error) + "</span></div>";
     return;
   }
   var showWatched = frag !== "queue";

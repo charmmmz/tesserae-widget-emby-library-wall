@@ -1,9 +1,9 @@
 {
   "tesserae_compat": "1.x",
-  "name": "Emby, Library Wall",
-  "version": "0.3.13",
+  "name": "Jellyfin / Emby, Library Wall",
+  "version": "0.4.0",
   "kind": "widget",
-  "description": "Compact 3 × 2 colour poster wall that separates watched or replaying media from first-time continue watching and recently added titles.",
+  "description": "A compact 3 × 2 poster wall for a Jellyfin or Emby user. Show recent watches, viewing progress, upcoming episodes and new additions.",
   "icon": "ph-film-strip",
   "supports": {
     "sizes": [
@@ -13,15 +13,28 @@
   },
   "settings": [
     {
+      "name": "jellyfin_base_url",
+      "type": "string",
+      "label": "Jellyfin base URL",
+      "default": ""
+    },
+    {
+      "name": "jellyfin_api_key",
+      "type": "string",
+      "label": "Jellyfin API key",
+      "secret": true,
+      "default": ""
+    },
+    {
       "name": "emby_base_url",
       "type": "string",
-      "label": "Emby base URL (optional override)",
+      "label": "Emby base URL",
       "default": ""
     },
     {
       "name": "emby_api_key",
       "type": "string",
-      "label": "Emby API key (optional override)",
+      "label": "Emby API key",
       "secret": true,
       "default": ""
     }
@@ -30,7 +43,7 @@
     {
       "name": "user_id",
       "type": "select",
-      "label": "Emby user",
+      "label": "Media server user",
       "default": "",
       "choices_from": "users"
     },
@@ -110,7 +123,7 @@
   "data_schema": {
     "color": "#E7B72D",
     "fields": [
-      { "name": "user_name", "type": "str", "label": "Emby user" },
+      { "name": "user_name", "type": "str", "label": "Media server user" },
       { "name": "recently_completed", "type": "arr", "label": "Recently completed media" },
       { "name": "automatic_queue", "type": "arr", "label": "Automatic watch queue" },
       { "name": "recent_count", "type": "num", "label": "Recently completed count" },

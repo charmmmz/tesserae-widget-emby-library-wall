@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Added
+
+- Show Jellyfin watch history, resume progress, upcoming episodes, and artwork for the selected user. Existing Emby settings remain supported.
+
+### Changed
+
+- The widget is now **Jellyfin / Emby, Library Wall**. Existing dashboards keep
+  their widget ID and settings.
+
+### Fixed
+
+- Connection errors now show the full widget name and use the same layout and
+  colours as the rest of the widget.
+
 ## [0.3.13] - 2026-08-26
 
 ### Added
@@ -28,5 +44,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Failed poster requests now show the designed media placeholder instead of a
   browser broken-image icon.
 
-[Unreleased]: https://github.com/charmmmz/tesserae-widget-emby-library-wall/compare/v0.3.13...HEAD
+[Unreleased]: https://github.com/charmmmz/tesserae-widget-emby-library-wall/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/charmmmz/tesserae-widget-emby-library-wall/compare/v0.3.13...v0.4.0
 [0.3.13]: https://github.com/charmmmz/tesserae-widget-emby-library-wall/releases/tag/v0.3.13

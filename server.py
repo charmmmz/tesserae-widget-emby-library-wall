@@ -1,4 +1,4 @@
-"""Emby library poster wall with watched, replay and discovery states."""
+"""Jellyfin and Emby library poster wall with watched, replay and discovery states."""
 
 from __future__ import annotations
 
@@ -17,13 +17,10 @@ QUERY_LIMIT = 100
 MAX_SEASON_PROBES = 12
 TICKS_PER_SECOND = 10_000_000
 SETTINGS_SPEC = [
-    {"name": "emby_base_url", "type": "string", "label": "Emby base URL"},
-    {
-        "name": "emby_api_key",
-        "type": "string",
-        "label": "Emby API key",
-        "secret": True,
-    },
+    {"name": "emby_base_url"},
+    {"name": "emby_api_key", "secret": True},
+    {"name": "jellyfin_base_url"},
+    {"name": "jellyfin_api_key", "secret": True},
 ]
 ITEM_FIELDS = (
     "DateCreated,DatePlayed,PrimaryImageAspectRatio,ProviderIds,ProductionYear,"
@@ -31,11 +28,14 @@ ITEM_FIELDS = (
     "ParentId,SeasonId,SeriesId,SeriesName,ParentIndexNumber,IndexNumber,"
     "Genres,Studios,ImageTags"
 )
+JELLYFIN_ITEM_FIELDS = (
+    "DateCreated,PrimaryImageAspectRatio,ProviderIds,ParentId,Genres,Studios"
+)
 QUEUE_LABELS = {
     "continue": "CONTINUE",
     "recently_added": "RECENTLY ADDED",
 }
-_POSTER_CACHE: dict[tuple[str, str], tuple[bytes, str]] = {}
+_POSTER_CACHE: dict[tuple[str, str, str], tuple[bytes, str]] = {}
 
 
 def _clean(value: Any) -> str:
@@ -63,20 +63,52 @@ def _runtime_settings() -> dict[str, Any]:
     return dict(store.get_for_runtime("plugins", PLUGIN_ID, SETTINGS_SPEC))
 
 
-def _emby_url(base_url: str, path: str, **params: Any) -> str:
+def _media_settings(settings: dict[str, Any]) -> tuple[str, str, bool]:
+    jellyfin = bool(_setting(settings, "jellyfin_base_url"))
+    provider = "jellyfin" if jellyfin else "emby"
+    return (
+        _setting(settings, f"{provider}_base_url"),
+        _setting(settings, f"{provider}_api_key"),
+        jellyfin,
+    )
+
+
+def _media_url(
+    base_url: str,
+    path: str,
+    *,
+    jellyfin: bool = False,
+    user_id: str = "",
+    **params: Any,
+) -> str:
     base = base_url.rstrip("/")
+    prefix = "" if jellyfin else "/emby"
+    if user_id:
+        if jellyfin:
+            params["UserId"] = user_id
+        else:
+            prefix += f"/Users/{urllib.parse.quote(user_id, safe='')}"
     query = {
         key: str(value) for key, value in params.items() if value not in (None, "")
     }
-    return f"{base}{path}?{urllib.parse.urlencode(query)}"
+    url = f"{base}{prefix}{path}"
+    return f"{url}?{urllib.parse.urlencode(query)}" if query else url
 
 
-def _json_value(url: str, *, api_key: str, timeout: int = 10) -> Any:
+def _auth_headers(api_key: str, jellyfin: bool) -> dict[str, str]:
+    if jellyfin:
+        return {"Authorization": f'MediaBrowser Token="{api_key}"'}
+    return {"X-Emby-Token": api_key}
+
+
+def _json_value(
+    url: str, *, api_key: str, jellyfin: bool = False, timeout: int = 10
+) -> Any:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "tesserae-emby-library-wall/0.3",
-            "X-Emby-Token": api_key,
+            "User-Agent": "tesserae-emby-library-wall/0.4",
+            **_auth_headers(api_key, jellyfin),
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -90,20 +122,21 @@ def _items(value: Any) -> list[dict[str, Any]]:
     return [item for item in raw if isinstance(item, dict)]
 
 
-def _fetch_users(base_url: str, api_key: str) -> list[dict[str, Any]]:
-    return _items(_json_value(_emby_url(base_url, "/emby/Users"), api_key=api_key))
+def _fetch_users(
+    base_url: str, api_key: str, *, jellyfin: bool = False
+) -> list[dict[str, Any]]:
+    url = _media_url(base_url, "/Users", jellyfin=jellyfin)
+    return _items(_json_value(url, api_key=api_key, jellyfin=jellyfin))
 
 
 def choices(name: str) -> list[dict[str, str]]:
     if name != "users":
         return []
     try:
-        settings = _runtime_settings()
-        base_url = _setting(settings, "emby_base_url")
-        api_key = _setting(settings, "emby_api_key")
+        base_url, api_key, jellyfin = _media_settings(_runtime_settings())
         if not base_url or not api_key:
             return []
-        users = _fetch_users(base_url, api_key)
+        users = _fetch_users(base_url, api_key, jellyfin=jellyfin)
     except Exception:
         return []
     return [
@@ -114,39 +147,44 @@ def choices(name: str) -> list[dict[str, str]]:
 
 
 def _fetch_completed(
-    base_url: str, api_key: str, user_id: str
+    base_url: str, api_key: str, user_id: str, *, jellyfin: bool = False
 ) -> list[dict[str, Any]]:
-    url = _emby_url(
+    url = _media_url(
         base_url,
-        f"/emby/Users/{urllib.parse.quote(user_id)}/Items",
+        "/Items",
+        jellyfin=jellyfin,
+        user_id=user_id,
         Recursive="true",
         IncludeItemTypes="Movie,Episode",
         Filters="IsPlayed",
         SortBy="DatePlayed",
         SortOrder="Descending",
         EnableUserData="true",
-        Fields=ITEM_FIELDS,
+        Fields=JELLYFIN_ITEM_FIELDS if jellyfin else ITEM_FIELDS,
         Limit=QUERY_LIMIT,
     )
-    return _items(_json_value(url, api_key=api_key))
+    return _items(_json_value(url, api_key=api_key, jellyfin=jellyfin))
 
 
 def _fetch_resumable(
-    base_url: str, api_key: str, user_id: str
+    base_url: str, api_key: str, user_id: str, *, jellyfin: bool = False
 ) -> list[dict[str, Any]]:
-    url = _emby_url(
+    url = _media_url(
         base_url,
-        f"/emby/Users/{urllib.parse.quote(user_id)}/Items",
-        Recursive="true",
+        "/UserItems/Resume" if jellyfin else "/Items",
+        jellyfin=jellyfin,
+        user_id=user_id,
+        Recursive="" if jellyfin else "true",
         IncludeItemTypes="Movie,Episode",
-        Filters="IsResumable",
-        SortBy="DatePlayed",
-        SortOrder="Descending",
+        MediaTypes="Video" if jellyfin else "",
+        Filters="" if jellyfin else "IsResumable",
+        SortBy="" if jellyfin else "DatePlayed",
+        SortOrder="" if jellyfin else "Descending",
         EnableUserData="true",
-        Fields=ITEM_FIELDS,
+        Fields=JELLYFIN_ITEM_FIELDS if jellyfin else ITEM_FIELDS,
         Limit=QUERY_LIMIT,
     )
-    return _items(_json_value(url, api_key=api_key))
+    return _items(_json_value(url, api_key=api_key, jellyfin=jellyfin))
 
 
 def _fetch_next_up(
@@ -155,6 +193,8 @@ def _fetch_next_up(
     user_id: str,
     completed: list[dict[str, Any]],
     limit: int,
+    *,
+    jellyfin: bool = False,
 ) -> list[dict[str, Any]]:
     """Find the first unplayed episode in each recently watched season.
 
@@ -173,19 +213,21 @@ def _fetch_next_up(
             continue
         seen_seasons.add(season_id)
         probes += 1
-        url = _emby_url(
+        url = _media_url(
             base_url,
-            f"/emby/Users/{urllib.parse.quote(user_id)}/Items",
+            "/Items",
+            jellyfin=jellyfin,
+            user_id=user_id,
             ParentId=season_id,
             Recursive="true",
             IncludeItemTypes="Episode",
             SortBy="IndexNumber",
             SortOrder="Ascending",
             EnableUserData="true",
-            Fields=ITEM_FIELDS,
+            Fields=JELLYFIN_ITEM_FIELDS if jellyfin else ITEM_FIELDS,
             Limit=QUERY_LIMIT,
         )
-        episodes = _items(_json_value(url, api_key=api_key))
+        episodes = _items(_json_value(url, api_key=api_key, jellyfin=jellyfin))
         played = sum(1 for episode in episodes if _was_watched(episode))
         total = len(episodes)
         for completed_item in completed:
@@ -206,23 +248,29 @@ def _fetch_next_up(
 
 
 def _fetch_latest_media(
-    base_url: str, api_key: str, user_id: str
+    base_url: str, api_key: str, user_id: str, *, jellyfin: bool = False
 ) -> list[dict[str, Any]]:
-    url = _emby_url(
+    url = _media_url(
         base_url,
-        f"/emby/Users/{urllib.parse.quote(user_id)}/Items/Latest",
+        "/Items/Latest",
+        jellyfin=jellyfin,
+        user_id=user_id,
         IncludeItemTypes="Movie,Series",
         IsPlayed="false",
         GroupItems="false",
         EnableUserData="true",
-        Fields=ITEM_FIELDS,
+        Fields=JELLYFIN_ITEM_FIELDS if jellyfin else ITEM_FIELDS,
         Limit=QUERY_LIMIT,
     )
-    return _items(_json_value(url, api_key=api_key))
+    return _items(_json_value(url, api_key=api_key, jellyfin=jellyfin))
 
 
 def _fetch_series_metadata(
-    base_url: str, api_key: str, groups: list[list[dict[str, Any]]]
+    base_url: str,
+    api_key: str,
+    groups: list[list[dict[str, Any]]],
+    *,
+    jellyfin: bool = False,
 ) -> dict[str, dict[str, Any]]:
     parent_ids = sorted(
         {
@@ -239,16 +287,17 @@ def _fetch_series_metadata(
     )
     if not parent_ids:
         return {}
-    url = _emby_url(
+    url = _media_url(
         base_url,
-        "/emby/Items",
+        "/Items",
+        jellyfin=jellyfin,
         Ids=",".join(parent_ids),
-        Fields=ITEM_FIELDS,
+        Fields=JELLYFIN_ITEM_FIELDS if jellyfin else ITEM_FIELDS,
         Limit=len(parent_ids),
     )
     return {
         _clean(item.get("Id")): item
-        for item in _items(_json_value(url, api_key=api_key))
+        for item in _items(_json_value(url, api_key=api_key, jellyfin=jellyfin))
         if _clean(item.get("Id"))
     }
 
@@ -299,9 +348,9 @@ def _apply_series_metadata(
 def _fetch_activity_log(
     base_url: str, api_key: str, month_start: str
 ) -> list[dict[str, Any]]:
-    url = _emby_url(
+    url = _media_url(
         base_url,
-        "/emby/System/ActivityLog/Entries",
+        "/System/ActivityLog/Entries",
         MinDate=month_start,
         Limit=500,
     )
@@ -366,7 +415,8 @@ def _episode_label(item: dict[str, Any]) -> str:
     season = _format_index(item.get("ParentIndexNumber"))
     episode = _format_index(item.get("IndexNumber"))
     return " ".join(
-        part for part in (f"S{season}" if season else "", f"E{episode}" if episode else "")
+        part
+        for part in (f"S{season}" if season else "", f"E{episode}" if episode else "")
         if part
     )
 
@@ -458,11 +508,15 @@ def shape_item(item: dict[str, Any], *, queue_source: str = "") -> dict[str, Any
     season_label = f"S{season_number}" if season_number else ""
     series_name = _clean(item.get("SeriesName"))
     raw_title = _clean(item.get("Name")) or "Untitled"
-    title = series_name if item_type.casefold() == "episode" and series_name else raw_title
+    title = (
+        series_name if item_type.casefold() == "episode" and series_name else raw_title
+    )
     year = _clean(item.get("ProductionYear"))
     genre = _first_list_label(item.get("Genres"))
     if not genre:
-        genre = "TV" if item_type.casefold() in {"episode", "series"} else item_type.upper()
+        genre = (
+            "TV" if item_type.casefold() in {"episode", "series"} else item_type.upper()
+        )
     official_rating = _clean(item.get("OfficialRating"))
     runtime = _format_runtime(item.get("RunTimeTicks"))
     studio = _first_list_label(item.get("Studios"))
@@ -528,9 +582,7 @@ def select_recent(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any
     return [shape_item(item) for item in _select_unique(items, limit)]
 
 
-def _select_unique(
-    items: list[dict[str, Any]], limit: int
-) -> list[dict[str, Any]]:
+def _select_unique(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     selected: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in items:
@@ -615,7 +667,9 @@ def build_watched(
     continue_keys: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     """Merge completed media and active rewatches in recent playback order."""
-    replaying = [item for item in resumable if _was_watched(item) and _progress(item) > 0]
+    replaying = [
+        item for item in resumable if _was_watched(item) and _progress(item) > 0
+    ]
     continuing = continue_keys or set()
     completed_without_next = [
         item for item in completed if _dedupe_key(item) not in continuing
@@ -623,9 +677,13 @@ def build_watched(
     # Python's sort is stable: putting replaying first lets its progress-bearing
     # representation win when the same item has an identical playback timestamp
     # in both Emby views, without giving every rewatch absolute priority.
-    ordered = sorted([*replaying, *completed_without_next], key=_played_at, reverse=True)
+    ordered = sorted(
+        [*replaying, *completed_without_next], key=_played_at, reverse=True
+    )
     selected = _select_unique(ordered, limit)
-    return [shape_item(item) for item in selected], {_dedupe_key(item) for item in selected}
+    return [shape_item(item) for item in selected], {
+        _dedupe_key(item) for item in selected
+    }
 
 
 def _month_count(items: list[dict[str, Any]], field: str, month: str) -> int:
@@ -652,7 +710,9 @@ def _activity_completion_dates(
     for event in activity_items:
         if _clean(event.get("Type")).casefold() != "playback.stop":
             continue
-        if user_prefix and not _clean(event.get("Name")).casefold().startswith(user_prefix):
+        if user_prefix and not _clean(event.get("Name")).casefold().startswith(
+            user_prefix
+        ):
             continue
         item_id = _clean(event.get("ItemId"))
         date = _clean(event.get("Date"))
@@ -662,16 +722,17 @@ def _activity_completion_dates(
 
 
 def _resolve_user(
-    base_url: str, api_key: str, configured_user_id: str
+    base_url: str, api_key: str, configured_user_id: str, *, jellyfin: bool = False
 ) -> tuple[str, str]:
-    users = _fetch_users(base_url, api_key)
+    users = _fetch_users(base_url, api_key, jellyfin=jellyfin)
+    provider = "Jellyfin" if jellyfin else "Emby"
     if configured_user_id:
         for user in users:
             if _clean(user.get("Id")) == configured_user_id:
-                return configured_user_id, _clean(user.get("Name")) or "Emby"
-        return configured_user_id, "Emby"
+                return configured_user_id, _clean(user.get("Name")) or provider
+        return ("", "") if jellyfin else (configured_user_id, provider)
     if len(users) == 1:
-        return _clean(users[0].get("Id")), _clean(users[0].get("Name")) or "Emby"
+        return _clean(users[0].get("Id")), _clean(users[0].get("Name")) or provider
     return "", ""
 
 
@@ -679,19 +740,21 @@ def fetch(
     options: dict[str, Any], settings: dict[str, Any], *, ctx: dict[str, Any]
 ) -> dict[str, Any]:
     del ctx
-    base_url = _setting(settings, "emby_base_url")
-    api_key = _setting(settings, "emby_api_key")
+    base_url, api_key, jellyfin = _media_settings(settings)
+    provider = "Jellyfin" if jellyfin else "Emby"
     if not base_url or not api_key:
-        return {"error": "Configure the Emby URL and API key in plugin settings."}
+        return {
+            "error": "Configure the Jellyfin or Emby URL and API key in plugin settings."
+        }
 
     try:
         user_id, user_name = _resolve_user(
-            base_url, api_key, _clean(options.get("user_id"))
+            base_url, api_key, _clean(options.get("user_id")), jellyfin=jellyfin
         )
     except Exception as err:
-        return {"error": f"Emby users unavailable: {err}"}
+        return {"error": f"{provider} users unavailable: {err}"}
     if not user_id:
-        return {"error": "Select an Emby user for the library wall."}
+        return {"error": f"Select a {provider} user for the library wall."}
 
     recent_limit = _clamp_limit(options.get("recent_limit"))
     queue_limit = _clamp_limit(options.get("queue_limit"))
@@ -705,7 +768,9 @@ def fetch(
     activity_items: list[dict[str, Any]] = []
 
     try:
-        completed_items = _fetch_completed(base_url, api_key, user_id)
+        completed_items = _fetch_completed(
+            base_url, api_key, user_id, jellyfin=jellyfin
+        )
     except Exception as err:
         recent_error = str(err)
 
@@ -714,7 +779,7 @@ def fetch(
         ("Recently Added", _fetch_latest_media),
     ):
         try:
-            loaded = loader(base_url, api_key, user_id)
+            loaded = loader(base_url, api_key, user_id, jellyfin=jellyfin)
             if loader is _fetch_resumable:
                 resumable_items = loaded
             else:
@@ -724,7 +789,7 @@ def fetch(
 
     try:
         next_up_items = _fetch_next_up(
-            base_url, api_key, user_id, completed_items, queue_limit
+            base_url, api_key, user_id, completed_items, queue_limit, jellyfin=jellyfin
         )
     except Exception as err:
         queue_errors.append(f"Next Up: {err}")
@@ -733,7 +798,9 @@ def fetch(
     try:
         _apply_series_metadata(
             metadata_groups,
-            _fetch_series_metadata(base_url, api_key, metadata_groups),
+            _fetch_series_metadata(
+                base_url, api_key, metadata_groups, jellyfin=jellyfin
+            ),
         )
     except Exception:
         # Parent enrichment is optional; preserve the episode's own metadata
@@ -741,21 +808,24 @@ def fetch(
         pass
 
     month = datetime.now().strftime("%Y-%m")
-    try:
-        activity_items = _fetch_activity_log(base_url, api_key, f"{month}-01T00:00:00Z")
-    except Exception:
-        activity_items = []
+    if not jellyfin:
+        try:
+            activity_items = _fetch_activity_log(
+                base_url, api_key, f"{month}-01T00:00:00Z"
+            )
+        except Exception:
+            pass
     completed_ids = {
-        _clean(item.get("Id"))
-        for item in completed_items
-        if _clean(item.get("Id"))
+        _clean(item.get("Id")) for item in completed_items if _clean(item.get("Id"))
     }
     eligible_ids = completed_ids | {
         _clean(item.get("Id"))
         for item in resumable_items
         if _clean(item.get("Id")) and _was_watched(item)
     }
-    completion_dates = _activity_completion_dates(activity_items, user_name, eligible_ids)
+    completion_dates = _activity_completion_dates(
+        activity_items, user_name, eligible_ids
+    )
     for item in [*completed_items, *resumable_items]:
         item_id = _clean(item.get("Id"))
         if item_id in completion_dates and not _clean(item.get("DatePlayed")):
@@ -788,37 +858,43 @@ def fetch(
         "recent_count": len(recent),
         "queue_count": len(queue),
         "month_label": datetime.now().strftime("%b").upper(),
-        "monthly_watched_count": len(completion_dates),
+        "monthly_watched_count": (
+            sum(_played_at(item).startswith(month) for item in completed_items)
+            if jellyfin
+            else len(completion_dates)
+        ),
         "monthly_added_count": _month_count(latest_media, "DateCreated", month),
         "recent_error": recent_error,
         "queue_error": "; ".join(queue_errors) if len(queue_errors) == 3 else "",
     }
 
 
-def _fetch_poster_blob(item_id: str, tag: str) -> tuple[bytes, str]:
-    key = (item_id, tag)
+def _fetch_poster_blob(item_id: str, tag: str) -> tuple[bytes, str] | None:
+    base_url, api_key, jellyfin = _media_settings(_runtime_settings())
+    if not base_url or not api_key:
+        return None
+    key = (base_url, item_id, tag)
     cached = _POSTER_CACHE.get(key)
     if cached is not None:
         return cached
 
-    settings = _runtime_settings()
-    base_url = _setting(settings, "emby_base_url")
-    api_key = _setting(settings, "emby_api_key")
-    if not base_url or not api_key:
-        raise LookupError("Emby is not configured")
-    url = f"{base_url.rstrip('/')}/emby/Items/{urllib.parse.quote(item_id)}/Images/Primary"
+    url = _media_url(
+        base_url,
+        f"/Items/{urllib.parse.quote(item_id, safe='')}/Images/Primary",
+        jellyfin=jellyfin,
+    )
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "tesserae-emby-library-wall/0.1",
-            "X-Emby-Token": api_key,
+            "User-Agent": "tesserae-emby-library-wall/0.4",
+            **_auth_headers(api_key, jellyfin),
         },
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
         blob = resp.read(MAX_POSTER_BYTES + 1)
         content_type = resp.headers.get_content_type() or "image/jpeg"
     if len(blob) > MAX_POSTER_BYTES:
-        raise ValueError("Poster exceeds size limit")
+        return None
     result = (blob, content_type)
     if len(_POSTER_CACHE) >= 64:
         _POSTER_CACHE.pop(next(iter(_POSTER_CACHE)))
@@ -833,9 +909,12 @@ def blueprint() -> Blueprint:
     def image(item_id: str) -> Response:
         tag = _clean(request.args.get("tag"))
         try:
-            blob, content_type = _fetch_poster_blob(item_id, tag)
+            poster = _fetch_poster_blob(item_id, tag)
         except Exception:
             abort(404)
+        if poster is None:
+            abort(404)
+        blob, content_type = poster
         return Response(
             blob,
             content_type=content_type,

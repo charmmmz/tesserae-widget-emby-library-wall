@@ -79,7 +79,7 @@ def test_manifest_exposes_library_wall_fragments_and_user_picker():
     manifest = load_manifest()
     options = {option["name"]: option for option in manifest["cell_options"]}
 
-    assert manifest["name"] == "Emby, Library Wall"
+    assert manifest["name"] == "Jellyfin / Emby, Library Wall"
     assert [fragment["id"] for fragment in manifest["fragments"]] == [
         "full",
         "compact",
@@ -90,7 +90,7 @@ def test_manifest_exposes_library_wall_fragments_and_user_picker():
     assert options["recent_limit"]["default"] == 6
     assert options["queue_limit"]["default"] == 6
     assert manifest["render"]["dither"] == "floyd-steinberg"
-    assert manifest["version"] == "0.3.13"
+    assert manifest["version"] == "0.4.0"
     assert "settings:plugin/emby_poster" not in manifest["requires"]
     assert (ROOT / "static" / "sample-poster.svg").is_file()
     assert "/plugins/emby_library_wall/static/sample-poster.svg" in load_client()
@@ -133,7 +133,7 @@ def test_completed_query_uses_played_filter_and_date_order(monkeypatch):
     monkeypatch.setattr(
         server,
         "_json_value",
-        lambda url, *, api_key: requested.append((url, api_key)) or {"Items": []},
+        lambda url, *, api_key, jellyfin: requested.append((url, api_key)) or {"Items": []},
     )
 
     server._fetch_completed("https://emby.example", "secret", "user-1")
@@ -155,7 +155,7 @@ def test_continue_and_recently_added_query_expected_emby_views(monkeypatch):
     monkeypatch.setattr(
         server,
         "_json_value",
-        lambda url, *, api_key: requested.append((url, api_key)) or {"Items": []},
+        lambda url, *, api_key, jellyfin: requested.append((url, api_key)) or {"Items": []},
     )
 
     server._fetch_resumable("https://emby.example", "secret", "user-1")
@@ -173,6 +173,39 @@ def test_continue_and_recently_added_query_expected_emby_views(monkeypatch):
     assert "/Items/Latest" in requested[2][0]
     assert "IncludeItemTypes=Movie%2CSeries" in requested[2][0]
     assert "IsPlayed=false" in requested[2][0]
+
+
+def test_jellyfin_uses_current_user_scoped_routes(monkeypatch):
+    server = load_server()
+    requested = []
+
+    def load(url, *, api_key, jellyfin):
+        requested.append(urllib.parse.urlsplit(url))
+        assert jellyfin
+        assert api_key == "test-key"
+        return {"Items": []}
+
+    monkeypatch.setattr(server, "_json_value", load)
+    base_url = "https://jellyfin.example"
+    for fetch in (server._fetch_completed, server._fetch_resumable, server._fetch_latest_media):
+        fetch(base_url, "test-key", "user-1", jellyfin=True)
+
+    assert [request.path for request in requested] == [
+        "/Items", "/UserItems/Resume", "/Items/Latest"
+    ]
+    for request in requested:
+        params = urllib.parse.parse_qs(request.query)
+        assert params["UserId"] == ["user-1"]
+        assert "api_key" not in params
+        assert "DatePlayed" not in params["Fields"][0].split(",")
+
+
+def test_jellyfin_does_not_fall_back_to_a_different_viewing_account(monkeypatch):
+    server = load_server()
+    monkeypatch.setattr(server, "_fetch_users", lambda *args, **kwargs: [
+        {"Id": "jellyfin-user", "Name": "Viewer"}
+    ])
+    assert server._resolve_user("https://jellyfin.example", "key", "old-emby-user", jellyfin=True) == ("", "")
 
 
 def test_episode_metadata_is_inherited_from_series_but_runtime_stays_episode_length():
@@ -434,11 +467,11 @@ def test_activity_completion_dates_are_user_scoped_and_latest_wins():
 
 def test_fetch_keeps_queue_when_one_automatic_source_fails(monkeypatch):
     server = load_server()
-    monkeypatch.setattr(server, "_resolve_user", lambda *args: ("user-1", "Charm"))
-    monkeypatch.setattr(server, "_fetch_completed", lambda *args: [movie("done")])
-    monkeypatch.setattr(server, "_fetch_resumable", lambda *args: [movie("resume", progress=35)])
-    monkeypatch.setattr(server, "_fetch_latest_media", lambda *args: [movie("new")])
-    monkeypatch.setattr(server, "_fetch_series_metadata", lambda *args: {})
+    monkeypatch.setattr(server, "_resolve_user", lambda *args, **kwargs: ("user-1", "Charm"))
+    monkeypatch.setattr(server, "_fetch_completed", lambda *args, **kwargs: [movie("done")])
+    monkeypatch.setattr(server, "_fetch_resumable", lambda *args, **kwargs: [movie("resume", progress=35)])
+    monkeypatch.setattr(server, "_fetch_latest_media", lambda *args, **kwargs: [movie("new")])
+    monkeypatch.setattr(server, "_fetch_series_metadata", lambda *args, **kwargs: {})
 
     data = server.fetch(
         {"user_id": "user-1", "recent_limit": 3, "queue_limit": 3},
@@ -454,6 +487,7 @@ def test_fetch_keeps_queue_when_one_automatic_source_fails(monkeypatch):
 def test_client_uses_three_by_two_watched_and_continue_wall():
     client = load_client()
 
+    assert f'<strong>{load_manifest()["name"]}</strong>' in client
     assert "RECENTLY WATCHED" in client
     assert "UP NEXT" in client
     assert 'frag !== "queue"' in client
